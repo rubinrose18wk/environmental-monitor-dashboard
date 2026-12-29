@@ -1,0 +1,254 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Environmental Monitoring System</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      color: #172033;
+    }
+
+    header {
+      background: #14243a;
+      color: white;
+      padding: 26px 7%;
+    }
+
+    header h1 { margin: 0 0 8px; font-size: 25px; }
+    header p { margin: 0; color: #bdc9d8; }
+
+    main {
+      max-width: 1100px;
+      margin: 35px auto;
+      padding: 0 20px;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 24px;
+      font-size: 14px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 18px;
+    }
+
+    .card, .chart-card {
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px #0000000a;
+    }
+
+    .card h3 {
+      margin: 0;
+      color: #64748b;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .value {
+      margin: 17px 0 5px;
+      font-size: 34px;
+      font-weight: 700;
+    }
+
+    .unit { color: #64748b; font-size: 14px; }
+
+    .chart-card { margin-top: 24px; }
+    .chart-card h2 { font-size: 18px; margin-top: 0; }
+    .chart-container { height: 300px; }
+
+    #lastUpdated {
+      color: #64748b;
+      font-size: 13px;
+      margin-top: 20px;
+    }
+
+    #error {
+      color: #dc2626;
+      font-size: 14px;
+      margin-top: 15px;
+    }
+
+    footer {
+      text-align: center;
+      padding: 30px;
+      color: #64748b;
+      font-size: 13px;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Environmental Monitoring System</h1>
+    <p>ESP32-C3 · BME280 · Cloud Monitoring Dashboard</p>
+  </header>
+
+  <main>
+    <div class="status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Connecting to database...</span>
+    </div>
+
+    <section class="cards">
+      <div class="card">
+        <h3>Temperature</h3>
+        <div class="value" id="temperature">--</div>
+        <div class="unit">Degrees Celsius (°C)</div>
+      </div>
+
+      <div class="card">
+        <h3>Pressure</h3>
+        <div class="value" id="pressure">--</div>
+        <div class="unit">Bar</div>
+      </div>
+
+      <div class="card">
+        <h3>Humidity</h3>
+        <div class="value" id="humidity">--</div>
+        <div class="unit">Relative humidity (%)</div>
+      </div>
+    </section>
+
+    <section class="chart-card">
+      <h2>Temperature History</h2>
+      <div class="chart-container">
+        <canvas id="temperatureChart"></canvas>
+      </div>
+    </section>
+
+    <p id="lastUpdated">Waiting for first reading...</p>
+    <p id="error"></p>
+  </main>
+
+  <footer>
+    Environmental Monitoring System | Engineering Project
+  </footer>
+
+  <script>
+    const SUPABASE_URL =
+      "https://vrpqyaqvfksvicmrhrsr.supabase.co";
+
+    const SUPABASE_KEY =
+      sb_publishable_H2jrjeiEk-Hd6KFPAWB-qQ_Chrbump2;
+
+    const db = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY
+    );
+
+    const chart = new Chart(
+      document.getElementById("temperatureChart"),
+      {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [{
+            label: "Temperature (°C)",
+            data: [],
+            borderColor: "#2563eb",
+            backgroundColor: "rgba(37,99,235,0.1)",
+            fill: true,
+            tension: 0.3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { title: { display: true, text: "°C" } }
+          }
+        }
+      }
+    );
+
+    async function loadReadings() {
+      const { data, error } = await db
+        .from("readings")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (error) {
+        document.getElementById("statusText").textContent =
+          "Database connection failed";
+
+        document.getElementById("statusDot").style.background =
+          "#dc2626";
+
+        document.getElementById("error").textContent =
+          error.message;
+
+        return;
+      }
+
+      document.getElementById("statusText").textContent =
+        "Connected to Supabase";
+
+      document.getElementById("statusDot").style.background =
+        "#16a34a";
+
+      document.getElementById("error").textContent = "";
+
+      if (!data || data.length === 0) {
+        document.getElementById("lastUpdated").textContent =
+          "Connected successfully. Waiting for sensor readings.";
+
+        return;
+      }
+
+      const latest = data[0];
+
+      document.getElementById("temperature").textContent =
+        Number(latest.temperature).toFixed(2);
+
+      document.getElementById("pressure").textContent =
+        Number(latest.pressure).toFixed(5);
+
+      document.getElementById("humidity").textContent =
+        Number(latest.humidity).toFixed(2);
+
+      document.getElementById("lastUpdated").textContent =
+        "Last reading: " +
+        new Date(latest.created_at).toLocaleString();
+
+      const chronological = [...data].reverse();
+
+      chart.data.labels = chronological.map(reading =>
+        new Date(reading.created_at).toLocaleTimeString()
+      );
+
+      chart.data.datasets[0].data = chronological.map(reading =>
+        reading.temperature
+      );
+
+      chart.update();
+    }
+
+    loadReadings();
+    setInterval(loadReadings, 10000);
+  </script>
+</body>
+</html>
